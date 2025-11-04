@@ -153,19 +153,134 @@ namespace {
         return result;
     }
 
-    // Multiply absolute values (naive O(n^2) algorithm)
+    // Multiply absolute values using Karatsuba algorithm
     std::vector<int> multiply_abs(const std::vector<int>& a, const std::vector<int>& b) {
         if (a.empty() || b.empty()) return {0};
+        if (a.size() == 1 && b.size() == 1) {
+            long long result = (long long)a[0] * b[0];
+            std::vector<int> res;
+            if (result == 0) {
+                return {0};
+            }
+            while (result > 0) {
+                res.push_back(result % BASE);
+                result /= BASE;
+            }
+            return res;
+        }
 
-        std::vector<int> result(a.size() + b.size(), 0);
+        // For very small numbers, use naive multiplication
+        if (a.size() < 32 || b.size() < 32) {
+            std::vector<int> result(a.size() + b.size(), 0);
+            for (size_t i = 0; i < a.size(); ++i) {
+                long long carry = 0;
+                for (size_t j = 0; j < b.size() || carry; ++j) {
+                    long long prod = result[i + j] + carry;
+                    if (j < b.size()) prod += (long long)a[i] * b[j];
+                    carry = prod / BASE;
+                    result[i + j] = prod % BASE;
+                }
+            }
+            remove_leading_zeros(result);
+            return result;
+        }
 
-        for (size_t i = 0; i < a.size(); ++i) {
+        // Karatsuba algorithm
+        size_t n = std::max(a.size(), b.size());
+        size_t m = (n + 1) / 2;
+
+        // Split numbers
+        std::vector<int> a_low(a.begin(), a.begin() + std::min(m, a.size()));
+        std::vector<int> a_high(a.begin() + std::min(m, a.size()), a.end());
+        std::vector<int> b_low(b.begin(), b.begin() + std::min(m, b.size()));
+        std::vector<int> b_high(b.begin() + std::min(m, b.size()), b.end());
+
+        // Recursively compute three products
+        std::vector<int> z0 = multiply_abs(a_low, b_low);
+        std::vector<int> z2 = multiply_abs(a_high, b_high);
+
+        // (a_low + a_high) * (b_low + b_high)
+        std::vector<int> a_sum = add_abs(a_low, a_high);
+        std::vector<int> b_sum = add_abs(b_low, b_high);
+        std::vector<int> z1 = multiply_abs(a_sum, b_sum);
+        z1 = subtract_abs(z1, z0);
+        z1 = subtract_abs(z1, z2);
+
+        // Combine results: z2 * BASE^(2*m) + z1 * BASE^m + z0
+        std::vector<int> result;
+        result.reserve(z0.size() + 2 * m);
+
+        // Add z0
+        result = z0;
+
+        // Add z1 shifted by m
+        if (!z1.empty() && !(z1.size() == 1 && z1[0] == 0)) {
+            if (result.size() < m) {
+                result.resize(m, 0);
+            }
+            std::vector<int> carry_vec;
+            for (size_t i = 0; i < z1.size(); ++i) {
+                if (result.size() <= m + i) {
+                    result.resize(m + i + 1, 0);
+                }
+                long long sum = (long long)result[m + i] + z1[i];
+                result[m + i] = sum % BASE;
+                carry_vec.push_back(sum / BASE);
+            }
+
+            // Handle carries
             long long carry = 0;
-            for (size_t j = 0; j < b.size() || carry; ++j) {
-                long long prod = result[i + j] + carry;
-                if (j < b.size()) prod += (long long)a[i] * b[j];
-                carry = prod / BASE;
-                result[i + j] = prod % BASE;
+            for (size_t i = 0; i < carry_vec.size(); ++i) {
+                if (result.size() <= m + z1.size() + i) {
+                    result.resize(m + z1.size() + i + 1, 0);
+                }
+                long long sum = (long long)result[m + z1.size() + i] + carry + carry_vec[i];
+                result[m + z1.size() + i] = sum % BASE;
+                carry = sum / BASE;
+            }
+            while (carry > 0) {
+                if (result.size() <= m + z1.size() + carry_vec.size()) {
+                    result.resize(m + z1.size() + carry_vec.size() + 1, 0);
+                }
+                long long sum = (long long)result[m + z1.size() + carry_vec.size()] + carry;
+                result[m + z1.size() + carry_vec.size()] = sum % BASE;
+                carry = sum / BASE;
+            }
+        }
+
+        // Add z2 shifted by 2*m
+        if (!z2.empty() && !(z2.size() == 1 && z2[0] == 0)) {
+            size_t shift = 2 * m;
+            if (result.size() < shift) {
+                result.resize(shift, 0);
+            }
+            std::vector<int> carry_vec;
+            for (size_t i = 0; i < z2.size(); ++i) {
+                if (result.size() <= shift + i) {
+                    result.resize(shift + i + 1, 0);
+                }
+                long long sum = (long long)result[shift + i] + z2[i];
+                result[shift + i] = sum % BASE;
+                carry_vec.push_back(sum / BASE);
+            }
+
+            // Handle carries
+            long long carry = 0;
+            for (size_t i = 0; i < carry_vec.size(); ++i) {
+                if (result.size() <= shift + z2.size() + i) {
+                    result.resize(shift + z2.size() + i + 1, 0);
+                }
+                long long sum = (long long)result[shift + z2.size() + i] + carry + carry_vec[i];
+                result[shift + z2.size() + i] = sum % BASE;
+                carry = sum / BASE;
+            }
+            while (carry > 0) {
+                if (result.size() <= shift + z2.size() + carry_vec.size()) {
+                    result.resize(shift + z2.size() + carry_vec.size() + 1, 0);
+                }
+                long long sum = (long long)result[shift + z2.size() + carry_vec.size()] + carry;
+                result[shift + z2.size() + carry_vec.size()] = sum % BASE;
+                carry = sum / BASE;
             }
         }
 
