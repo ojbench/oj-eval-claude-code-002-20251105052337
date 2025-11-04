@@ -81,6 +81,10 @@ public:
   friend bool operator>(const int2048 &, const int2048 &);
   friend bool operator<=(const int2048 &, const int2048 &);
   friend bool operator>=(const int2048 &, const int2048 &);
+
+private:
+  int sign; // 1 for positive, -1 for negative
+  std::vector<int> data; // digits stored in base 10^9, little-endian
 };
 } // namespace sjtu
 
